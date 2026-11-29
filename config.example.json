@@ -1,0 +1,26 @@
+{
+  "clients": [
+    { "name": "Studio Nord", "color": "green", "hourly_rate": 85, "monthly_hours_target": 40 },
+    { "name": "Café Linde", "color": "orange", "hourly_rate": 70 },
+    { "name": "Agentur Kranich", "color": "purple", "hourly_rate": 90 },
+    { "name": "Eigenes Projekt", "color": "blue", "billable": false }
+  ],
+  "resolve_projects": {
+    "NORD": "Studio Nord"
+  },
+  "path_keywords": {
+    "Studio Nord": "Studio Nord",
+    "Linde": "Café Linde",
+    "Kranich": "Agentur Kranich",
+    "Eigenes": "Eigenes Projekt"
+  },
+  "priority": ["Café Linde"],
+  "tracking": {
+    "sample_seconds": 15,
+    "thinking_pause_minutes": 10,
+    "idle_tail_minutes": 3,
+    "other_app_grace_minutes": 3,
+    "min_block_minutes": 2,
+    "round_to_minutes": 15
+  }
+}

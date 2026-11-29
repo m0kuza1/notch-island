@@ -1,0 +1,6 @@
+.build/
+.swiftpm/
+*.png
+!docs/*.png
+.DS_Store
+config.json
