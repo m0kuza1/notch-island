@@ -104,8 +104,14 @@ final class IslandModel: ObservableObject {
 
     func setOpen(_ v: Bool) {
         guard open != v else { return }
-        // Daten frisch, sobald jemand hinschaut (statt im Hintergrund alle 30 s zu lesen)
-        if v && Date().timeIntervalSince(lastRefresh) > 20 { DispatchQueue.main.async { [weak self] in self?.refresh() } }
+        // Daten frisch, sobald jemand hinschaut. Normalerweise schon beim Annähern geladen (setProx).
+        // Sonst (Tastenkürzel) erst nach der Feder: Neuladen mitten im Öffnen kostet Bilder, die Insel ruckelt.
+        if v && refreshIsStale {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                guard let self = self, self.refreshIsStale else { return }
+                self.refresh()
+            }
+        }
         if v, let n = note {
             noteTimer?.invalidate(); note = nil
             if let p = n.page { panel = .pages; page = p }
@@ -119,6 +125,8 @@ final class IslandModel: ObservableObject {
 
     func setProx(_ p: CGFloat) {
         guard abs(p - prox) > 0.01 || (p == 0 && prox != 0) else { return }
+        // Maus kommt in die Nähe: jetzt vorladen, damit beim Öffnen nichts mehr neu gelesen werden muss
+        if prox == 0 && p > 0 && !open && refreshIsStale { refresh() }
         withAnimation(Springs.neutral) { prox = p }
     }
 
@@ -132,6 +140,7 @@ final class IslandModel: ObservableObject {
     // MARK: Daten
 
     private var lastRefresh = Date.distantPast
+    private var refreshIsStale: Bool { Date().timeIntervalSince(lastRefresh) > 20 }
 
     /// `files: false` = nur Live-Zustand aus dem Speicher (für jeden Tracker-Takt). Die Kundendateien
     /// auf der Platte werden nur gelesen, wenn die Insel offen ist oder ausdrücklich alles neu soll.
