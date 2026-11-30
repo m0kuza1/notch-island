@@ -36,6 +36,7 @@ final class ResolveProbe {
 
     private func startIfNeeded() {
         if let p = proc, p.isRunning { return }
+        closePipes()
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         p.arguments = ["-I", Paths.helpers.appendingPathComponent("resolve_probe.py").path]
@@ -43,7 +44,10 @@ final class ResolveProbe {
         p.standardInput = inPipe; p.standardOutput = outPipe; p.standardError = FileHandle.nullDevice
         outPipe.fileHandleForReading.readabilityHandler = { [weak self] h in
             let d = h.availableData
-            guard let self = self, !d.isEmpty else { return }
+            // Leere Daten = Helfer beendet (EOF). Handler abmelden, sonst feuert er
+            // endlos weiter und hält einen Prozessorkern dauerhaft auf 100 %.
+            if d.isEmpty { h.readabilityHandler = nil; return }
+            guard let self = self else { h.readabilityHandler = nil; return }
             self.lock.lock()
             self.buffer.append(d)
             while let nl = self.buffer.firstIndex(of: 0x0A) {
@@ -57,7 +61,14 @@ final class ResolveProbe {
         do { try p.run(); proc = p } catch { proc = nil }
     }
 
-    func stop() { proc?.terminate(); proc = nil }
+    func stop() { proc?.terminate(); proc = nil; closePipes() }
+
+    /// Alte Leitungen sauber schließen, bevor ein neuer Helfer startet.
+    private func closePipes() {
+        outPipe.fileHandleForReading.readabilityHandler = nil
+        try? outPipe.fileHandleForReading.close()
+        try? inPipe.fileHandleForWriting.close()
+    }
 
     /// Blockiert bis zu 4 Sekunden. Nicht auf dem Main-Thread aufrufen.
     func poll() -> [String: Any]? {
