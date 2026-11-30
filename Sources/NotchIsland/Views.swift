@@ -354,12 +354,18 @@ struct PagesContainer: View {
         }
     }
 
+    /// Gebaut wird nur die sichtbare Seite, nach der Öffnen-Feder auch ihre Nachbarn (zum Wischen).
+    /// Alle Seiten auf einmal kosteten beim Öffnen ~60 ms am Stück: die Insel ruckelte.
     @ViewBuilder func page<V: View>(_ i: Int, @ViewBuilder _ content: () -> V) -> some View {
-        content()
-            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 18)
-            .frame(width: m.openW, alignment: .topLeading)
-            .fixedSize(horizontal: false, vertical: true)
-            .background(GeometryReader { g in Color.clear.preference(key: PageHeightKey.self, value: [i: g.size.height]) })
+        if abs(i - m.page) <= (m.pagesWarm ? 1 : 0) {
+            content()
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 18)
+                .frame(width: m.openW, alignment: .topLeading)
+                .fixedSize(horizontal: false, vertical: true)
+                .background(GeometryReader { g in Color.clear.preference(key: PageHeightKey.self, value: [i: g.size.height]) })
+        } else {
+            Color.clear.frame(width: m.openW, height: 1)
+        }
     }
 }
 

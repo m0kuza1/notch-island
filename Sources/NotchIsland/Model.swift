@@ -60,6 +60,8 @@ final class IslandModel: ObservableObject {
     @Published var toast: String?
     @Published var busy = false
     @Published var pageHeights: [Int: CGFloat] = [:]
+    /// false direkt nach dem Öffnen: nur die sichtbare Seite ist gebaut
+    @Published var pagesWarm = false
     @Published var heat: [HeatGroup]? = nil
     @Published var thermal: ProcessInfo.ThermalState = ProcessInfo.processInfo.thermalState
     /// Zeilen, für die Beenden geschickt wurde: wann, damit nach ein paar Sekunden „Sofort beenden“ erscheint
@@ -104,6 +106,14 @@ final class IslandModel: ObservableObject {
 
     func setOpen(_ v: Bool) {
         guard open != v else { return }
+        // Nachbarseiten erst nach der Öffnen-Feder bauen (siehe PagesContainer.page)
+        pagesWarm = false
+        if v {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+                guard let self = self, self.open else { return }
+                self.pagesWarm = true
+            }
+        }
         // Daten frisch, sobald jemand hinschaut. Normalerweise schon beim Annähern geladen (setProx).
         // Sonst (Tastenkürzel) erst nach der Feder: Neuladen mitten im Öffnen kostet Bilder, die Insel ruckelt.
         if v && refreshIsStale {
