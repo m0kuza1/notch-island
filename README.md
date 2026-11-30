@@ -123,6 +123,16 @@ Steht dort schon ein `notify`-Befehl, häng ihn nach `"--"` an, er wird dann wei
 
 Dritte Seite: alle Programme nach Stromverbrauch in Watt, gemessen über die Energiezähler des Kernels wie in der Aktivitätsanzeige. ✕ und dann „Beenden“ beendet ein Programm wie ⌘Q, Befehle per SIGTERM. Läuft es nach 3 Sekunden noch, erscheint „Sofort beenden“. Gemessen wird nur, solange die Seite offen ist.
 
+## Stromverbrauch
+
+Im Leerlauf braucht die Insel um 0,2 % CPU. Dafür sorgt:
+
+- Die Live-Uhr in der geschlossenen Insel rollt nur beim Minutenwechsel, die Sekunden springen ohne Animation. Eine Feder jede Sekunde hielt die Insel dauernd am Zeichnen (gemessen ~7 % CPU statt ~0,1 %). In der offenen Insel rollt jede Sekunde.
+- Bildschirm aus oder Insel verdeckt: Die Uhr steht. Energiesparmodus oder „Bewegung reduzieren“: kein Rollen. Code: `Sources/NotchIsland/Power.swift`.
+- Mausbewegungen weit weg von der Notch werden sofort verworfen, Fenster-Einstellungen gehen nur bei echter Änderung an den WindowServer.
+- Meldungen: Die Datei wird vom System beobachtet statt regelmäßig gelesen.
+- Abrechnungsdateien werden beim Öffnen der Insel gelesen, im Hintergrund nur alle 5 Minuten. Alle Timer haben Spielraum, damit macOS Aufwachvorgänge bündeln kann.
+
 ## Signatur (damit die After-Effects-Freigabe bleibt)
 
 Ohne eigenes Zertifikat signiert `build.sh` ad hoc, dann fragt macOS nach jedem Neubau wieder nach der Bedienungshilfen-Freigabe. Einmalig ein eigenes Zertifikat anlegen:

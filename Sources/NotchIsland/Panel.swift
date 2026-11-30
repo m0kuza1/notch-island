@@ -48,6 +48,7 @@ final class NotchController {
         host.autoresizingMask = [.width, .height]
         panel.contentView = host
         panel.orderFrontRegardless()
+        PowerState.shared.attach(panel)
 
         monitors.append(NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in self?.mouse() } as Any)
         monitors.append(NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .mouseEntered, .mouseExited]) { [weak self] e in self?.mouse(); return e } as Any)
@@ -91,8 +92,15 @@ final class NotchController {
         let f = screen.frame
         let fromTop = f.maxY - p.y
         let cx = f.midX
+        // Ruhezustand und Maus weit weg: sofort zurück. Der Handler läuft bei jeder Mausbewegung
+        // am ganzen Bildschirm, darf dann also nichts anfassen (kein SwiftUI, kein WindowServer).
+        if !m.open && m.note == nil && m.toast == nil && m.prox == 0 && panel.ignoresMouseEvents {
+            let far = 150 + 10   // Nähe-Radius plus Rand
+            let outside = p.x < f.minX || p.x > f.maxX || p.y < f.minY || p.y > f.maxY + 1
+            if outside || fromTop > m.notchH + CGFloat(far) || abs(p.x - cx) > max(m.compactW, m.noteW) / 2 + CGFloat(far) { return }
+        }
         guard p.x >= f.minX, p.x <= f.maxX, p.y >= f.minY, p.y <= f.maxY + 1 else {
-            m.setProx(0); scheduleClose(); panel.ignoresMouseEvents = true; return
+            m.setProx(0); scheduleClose(); setIgnoresMouse(true); return
         }
         let bw = m.note != nil ? m.noteW : m.compactW
         let bh = m.note != nil ? m.notchH + 56 : m.notchH
@@ -118,7 +126,12 @@ final class NotchController {
         // Mausklicks und Wischen dort annehmen, wo die Insel ist, sonst gehen sie an die App darunter
         let s = islandSize
         let over = abs(p.x - cx) <= s.width / 2 + 8 && fromTop <= s.height + (m.toast != nil ? 50 : 8)
-        panel.ignoresMouseEvents = !(over && (m.open || m.note != nil))
+        setIgnoresMouse(!(over && (m.open || m.note != nil)))
+    }
+
+    /// Nur bei echter Änderung setzen: jeder Aufruf ist sonst ein Gang zum WindowServer.
+    private func setIgnoresMouse(_ v: Bool) {
+        if panel.ignoresMouseEvents != v { panel.ignoresMouseEvents = v }
     }
 
     /// Gemessene Größe; falls noch keine Messung da ist, die erwartete Größe.

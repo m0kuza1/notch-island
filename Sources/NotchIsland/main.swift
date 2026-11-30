@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var controller: NotchController!
     private var timers: [Timer] = []
     private var notesOffset: UInt64 = 0
+    private var notesSource: DispatchSourceFileSystemObject?
 
     func applicationDidFinishLaunching(_ n: Notification) {
         // nur eine Insel gleichzeitig
@@ -27,7 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller = NotchController(model: model)
         controller.setup()
 
-        tracker.onChange = { [weak self] in self?.model.refresh() }
+        tracker.onChange = { [weak self] in self?.model.refresh(files: false) }
         tracker.onClosed = { [weak self] b in
             guard let self = self, b.seconds >= 5 * 60 else { return }
             let who = b.client.isEmpty ? "Kunde noch offen" : "für \(b.client)"
@@ -37,10 +38,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.refresh()
         tracker.start()
 
-        // Abrechnungsdateien können sich von außen ändern (Sync, Hand): alle 30 s neu lesen
-        timers.append(Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.model.refresh() })
+        // Abrechnungsdateien können sich von außen ändern (Sync, Hand). Angezeigt werden sie nur in der
+        // offenen Insel: die liest beim Öffnen frisch (IslandModel.setOpen), im Hintergrund reichen 5 Minuten.
+        addTimer(5 * 60) { [weak self] in self?.model.refresh() }
         startNotesWatch()
         debugShow()
+    }
+
+    /// Wiederholender Timer mit Spielraum, damit macOS Aufwachvorgänge bündeln kann.
+    private func addTimer(_ every: TimeInterval, _ block: @escaping () -> Void) {
+        let t = Timer.scheduledTimer(withTimeInterval: every, repeats: true) { _ in block() }
+        t.tolerance = every * 0.2
+        timers.append(t)
     }
 
     func applicationWillTerminate(_ n: Notification) { tracker?.shutdown() }
@@ -48,12 +57,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Meldungen von Agenten: eine JSON-Zeile pro Meldung in ~/Library/Application Support/Notch Island/meldungen.jsonl,
     /// z. B. {"titel":"Claude ist fertig","text":"Rohschnitt liegt in der Timeline","art":"fertig","app":"claude"}
     /// "app" (optional) zeigt das Logo des Programms statt des Symbols.
+    /// Die Datei wird vom System beobachtet statt alle 3 s gelesen: die App schläft, bis ein Agent etwas anhängt.
     private func startNotesWatch() {
         let url = Paths.inbox
         if !FileManager.default.fileExists(atPath: url.path) { FileManager.default.createFile(atPath: url.path, contents: nil) }
         notesOffset = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? UInt64) ?? 0
-        timers.append(Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
-            guard let self = self, let h = try? FileHandle(forReadingFrom: url) else { return }
+        watchNotes(url)
+        // Rückfall, falls ein Ereignis verloren geht (z. B. ein Sync-Dienst ersetzt die Datei)
+        addTimer(2 * 60) { [weak self] in self?.readNewNotes(url) }
+    }
+
+    private func watchNotes(_ url: URL) {
+        notesSource?.cancel(); notesSource = nil
+        if !FileManager.default.fileExists(atPath: url.path) { FileManager.default.createFile(atPath: url.path, contents: nil) }
+        let fd = open(url.path, O_EVTONLY)
+        guard fd >= 0 else { return }
+        let src = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .extend, .delete, .rename], queue: .main)
+        src.setEventHandler { [weak self, weak src] in
+            guard let self = self, let src = src else { return }
+            if !src.data.intersection([.delete, .rename]).isEmpty {
+                // Datei ersetzt oder gelöscht: kurz warten, neu anmelden, dann lesen
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.watchNotes(url); self.readNewNotes(url) }
+            } else {
+                self.readNewNotes(url)
+            }
+        }
+        src.setCancelHandler { close(fd) }
+        src.resume()
+        notesSource = src
+    }
+
+    private func readNewNotes(_ url: URL) {
+            guard let h = try? FileHandle(forReadingFrom: url) else { return }
             defer { try? h.close() }
             let size = (try? h.seekToEnd()) ?? 0
             if size < self.notesOffset { self.notesOffset = 0 }
@@ -74,7 +109,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.model.push(Note(symbol: sym, color: col, title: (j["titel"] as? String) ?? "Meldung",
                                      text: (j["text"] as? String) ?? "", page: page, app: j["app"] as? String))
             }
-        })
     }
 
     /// Für Screenshots und Tests: NOTCH_SHOW=kunden|projekte|hitze|detail:<Kunde>|take|note

@@ -104,6 +104,8 @@ final class IslandModel: ObservableObject {
 
     func setOpen(_ v: Bool) {
         guard open != v else { return }
+        // Daten frisch, sobald jemand hinschaut (statt im Hintergrund alle 30 s zu lesen)
+        if v && Date().timeIntervalSince(lastRefresh) > 20 { DispatchQueue.main.async { [weak self] in self?.refresh() } }
         if v, let n = note {
             noteTimer?.invalidate(); note = nil
             if let p = n.page { panel = .pages; page = p }
@@ -129,8 +131,15 @@ final class IslandModel: ObservableObject {
 
     // MARK: Daten
 
-    func refresh() {
-        clients = ClientLoader.load(cfg: cfg, store: store)
+    private var lastRefresh = Date.distantPast
+
+    /// `files: false` = nur Live-Zustand aus dem Speicher (für jeden Tracker-Takt). Die Kundendateien
+    /// auf der Platte werden nur gelesen, wenn die Insel offen ist oder ausdrücklich alles neu soll.
+    func refresh(files: Bool = true) {
+        if files || open {
+            lastRefresh = Date()
+            clients = ClientLoader.load(cfg: cfg, store: store)
+        }
         // Start und Ende der Erfassung weich animieren (Insel wächst per Feder, Inhalt materialisiert)
         let next = tracker.current
         let paused = next != nil && !tracker.activeNow

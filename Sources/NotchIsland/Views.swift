@@ -125,22 +125,32 @@ struct LiveTimer: View {
     var color: Color = Palette.green
     /// Pause: Zeit bleibt beim letzten aktiven Moment stehen
     var frozenAt: Date? = nil
+    /// Geschlossene Insel: Ziffern rollen nur beim Minutenwechsel, Sekunden springen ohne Animation.
+    /// Eine Feder jede Sekunde hält die Insel dauernd am Zeichnen (gemessen ~7 % CPU statt ~0,1 %).
+    var compact = false
+    @ObservedObject private var power = PowerState.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         if let f = frozenAt {
-            let s = max(0, f.timeIntervalSince(start))
-            Text(Fmt.hms(s)).font(.system(size: size, weight: .semibold, design: .rounded)).monospacedDigit()
-                .foregroundStyle(Palette.fg3)
-        } else { ticking }
-    }
-    private var ticking: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            let s = max(0, ctx.date.timeIntervalSince(start))
-            Text(Fmt.hms(s))
-                .font(.system(size: size, weight: .semibold, design: .rounded)).monospacedDigit()
-                .foregroundStyle(color)
-                .contentTransition(.numericText(value: s))
-                .animation(.spring(response: 0.4, dampingFraction: 0.9), value: Int(s))
+            label(max(0, f.timeIntervalSince(start)), color: Palette.fg3, roll: false)
+        } else if !power.visible {
+            // Nicht zu sehen (Bildschirm aus, verdeckt): kein Takt, beim Wiedererscheinen frisch berechnet
+            label(max(0, Date().timeIntervalSince(start)), color: color, roll: false)
+        } else {
+            // Takt an der Startzeit ausgerichtet: genau ein Neuzeichnen pro Sekundenwechsel
+            TimelineView(.periodic(from: start, by: 1)) { ctx in
+                label(max(0, ctx.date.timeIntervalSince(start)), color: color, roll: !power.lowPower && !reduceMotion)
+            }
         }
+    }
+
+    private func label(_ s: TimeInterval, color: Color, roll: Bool) -> some View {
+        Text(Fmt.hms(s))
+            .font(.system(size: size, weight: .semibold, design: .rounded)).monospacedDigit()
+            .foregroundStyle(color)
+            .contentTransition(.numericText(value: s))
+            .animation(roll ? .spring(response: 0.4, dampingFraction: 0.9) : nil, value: compact ? Int(s) / 60 : Int(s))
     }
 }
 
@@ -232,7 +242,7 @@ struct CompactContent: View {
                 AppLogoView(app: b.app, size: 18).saturation(m.livePaused ? 0 : 1).opacity(m.livePaused ? 0.6 : 1)
                     .transition(.materialize.animation(Springs.note.delay(0.12)))
                 Spacer(minLength: 0)
-                LiveTimer(start: b.start, size: 12.5, frozenAt: m.livePaused ? b.end : nil)
+                LiveTimer(start: b.start, size: 12.5, frozenAt: m.livePaused ? b.end : nil, compact: true)
                     .transition(.materialize.animation(Springs.note.delay(0.14)))
             }
         }
