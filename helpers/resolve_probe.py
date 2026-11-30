@@ -4,6 +4,8 @@ Läuft dauerhaft neben der Notch-App. Pro Zeile "poll" auf stdin kommt eine Zeil
 auf stdout zurück. Die Verbindung zu Resolve wird nur einmal aufgebaut und bei Bedarf erneuert.
 """
 import json
+import os
+import signal
 import sys
 
 MODULES = "/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting/Modules"
@@ -46,7 +48,27 @@ def poll():
     return {"ok": False}
 
 
+def quit_now(*_):
+    """Sofort beenden, ohne Aufräumen.
+
+    Beim normalen Beenden räumt Python Objekte ab, während der Hintergrund-Thread von
+    fusionscript.so noch Nachrichten von Resolve verarbeitet: Absturz (SIGSEGV in
+    Fusion::RemoteApp::FindLocalObject) und „Python wurde unerwartet beendet“.
+    os._exit beendet den Prozess samt Thread, ohne vorher etwas freizugeben.
+    """
+    try:
+        sys.stdout.flush()
+    finally:
+        os._exit(0)
+
+
+# Beenden durch die App (SIGTERM) oder Ende der Eingabe (App geschlossen): beides ohne Aufräumen
+signal.signal(signal.SIGTERM, quit_now)
+signal.signal(signal.SIGINT, quit_now)
+
 for line in sys.stdin:
     if line.strip() == "poll":
         sys.stdout.write(json.dumps(poll(), ensure_ascii=False) + "\n")
         sys.stdout.flush()
+
+quit_now()
